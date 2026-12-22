@@ -284,7 +284,7 @@ async def async_main(
     result = await crawl_and_score(**api_kwargs)  # type: ignore
     out_path = Path(args.json_output)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    with out_path.open("w", encoding="utf-8") as f:  # noqa: ASYNC230 - one-shot report write at exit
+    with out_path.open("w", encoding="utf-8") as f:  # noqa: ASYNC230
         json.dump(result, f, default=_json_default, indent=2)
     print(f"Full evidence report written to {args.json_output}", file=stdout)
     return 0
