@@ -38,6 +38,11 @@ classifiers = [
 
 [dependency-groups]
 dev = [
+    # Called by make targets and scripts; CI used to install these with pipx.
+    "isort",
+    "black",
+    "hatch",
+
     "dnspython",
     "httpx2-pytest",
     "jiggle-version>=2.0.1",
