@@ -154,6 +154,9 @@ schema_version = "current"
 name = "default"
 changelog = "CHANGELOG.md"
 
+[tool.setuptools.packages.find]
+include = ["naive_backlink", "naive_backlink.*"]
+
 [tool.uv]
 package = true
 
