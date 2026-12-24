@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Naive Backlink | Check reciprocal links and rel=me</title>
+    <meta
+      name="description"
+      content="Check whether a website links back to your profile. Explore direct, indirect and rel=me links with a Python library and command-line backlink checker."
+    />
+    <link rel="canonical" href="https://matthewdeanmartin.github.io/naive_backlink/" />
+    <link rel="icon" href="mark.svg" />
+    <link rel="sitemap" type="application/xml" href="sitemap.xml" />
+    <meta property="og:title" content="Naive Backlink | Check reciprocal links and rel=me" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://matthewdeanmartin.github.io/naive_backlink/" />
+    <meta
+      property="og:description"
+      content="Check whether a website links back to your profile. Explore direct, indirect and rel=me links with a Python library and command-line backlink checker."
+    />
+    <meta property="og:image" content="https://matthewdeanmartin.github.io/naive_backlink/preview.png" />
+    <meta property="og:image:alt" content="Naive Backlink | Check reciprocal links and rel=me" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareSourceCode",
+        "name": "naive_backlink",
+        "url": "https://matthewdeanmartin.github.io/naive_backlink/",
+        "description": "Check whether a website links back to your profile. Explore direct, indirect and rel=me links with a Python library and command-line backlink checker.",
+        "programmingLanguage": "Python",
+        "codeRepository": "https://github.com/matthewdeanmartin/naive_backlink",
+        "author": { "@type": "Person", "name": "Matthew Dean Martin" }
+      }
+    </script>
+    <link rel="stylesheet" href="homepage.css" />
+    <script>
+      const root = document.documentElement;
+      try {
+        for (const key of ["theme", "mode"])
+          root.dataset[key] = localStorage.getItem("naive_backlink:" + key) || "";
+      } catch {}
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header>
+      <strong
+        ><svg
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 40 40"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="3"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M16 23l8-8 M15 12l5-5a9 9 0 0 1 13 13l-6 6 M25 28l-5 5A9 9 0 0 1 7 20l6-6" /></svg
+        >naive_backlink</strong
+      >
+      <nav aria-label="Project">
+        <a href="https://github.com/matthewdeanmartin/naive_backlink#usage">Guide</a
+        ><a href="https://github.com/matthewdeanmartin/naive_backlink">GitHub</a>
+      </nav>
+      <div hidden id="display">
+        <label
+          >Theme
+          <select id="theme">
+            <option value="default">Graphite</option>
+            <option value="alt">Plum</option>
+          </select></label
+        >
+        <div role="radiogroup" aria-label="Color mode" class="modes">
+          <label title="Follow browser preference"
+            ><input type="radio" name="mode" value="auto" aria-label="Browser preference" /><span
+              ><svg
+                aria-hidden="true"
+                width="21"
+                height="21"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.8"
+              >
+                <path d="M3 4h18v13H3zM12 17v4m-5 0h10" /></svg
+              >Browser</span
+            ></label
+          ><label title="Use light colors"
+            ><input type="radio" name="mode" value="light" aria-label="Light" /><span
+              ><svg
+                aria-hidden="true"
+                width="21"
+                height="21"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.8"
+              >
+                <path
+                  d="M12 7a5 5 0 1 0 .01 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"
+                /></svg
+              >Light</span
+            ></label
+          ><label title="Use dark colors"
+            ><input type="radio" name="mode" value="dark" aria-label="Dark" /><span
+              ><svg
+                aria-hidden="true"
+                width="21"
+                height="21"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.8"
+              >
+                <path d="M21 14A9 9 0 0 1 10 3a9.3 9.3 0 1 0 11 11Z" /></svg
+              >Dark</span
+            ></label
+          >
+        </div>
+      </div>
+    </header>
+    <main id="main">
+      <section class="split">
+        <div>
+          <small>Python library &amp; CLI</small>
+          <h1>Does it <em>link back?</em></h1>
+          <p>
+            A profile mentions your blog. Your blog mentions a second profile. Naive Backlink follows
+            those links to see which ones lead home.
+          </p>
+          <a href="#verify">Check a URL ↓</a>
+        </div>
+        <figure>
+          <figcaption>Example · reciprocal links</figcaption>
+          <b>blog.example</b>
+          <div>↓ &nbsp; rel="me" &nbsp; ↑</div>
+          <b>social.example/alex</b>
+        </figure>
+      </section>
+      <section id="verify" class="split">
+        <div>
+          <h2>Trace your own links</h2>
+          <p>
+            In a source checkout, replace the sample URL with your site. The second command narrows the
+            crawl to links explicitly marked as belonging to the same person.
+          </p>
+        </div>
+        <pre><code>uv run naive_backlink verify https://blog.example
+
+uv run naive_backlink verify --only-rel-me https://blog.example</code></pre>
+      </section>
+      <details open>
+        <summary>How strong is the evidence?</summary>
+        <p>
+          A round trip between two profiles suggests a connection. An indirect path through a third site
+          leaves more room for coincidence. Neither proves who controls an account.
+        </p>
+      </details>
+    </main>
+    <footer>
+      <a href="https://github.com/matthewdeanmartin/naive_backlink/tree/main/docs">Project notes</a
+      ><a href="https://github.com/matthewdeanmartin/naive_backlink">GitHub</a
+      ><a href="sitemap.xml">Sitemap</a>
+    </footer>
+    <script>
+      for (const input of document.querySelectorAll("#display select, #display input")) {
+        const key = input.name || input.id;
+        if (key === "mode") input.checked = input.value === (root.dataset.mode || "auto");
+        else if (root.dataset[key]) input.value = root.dataset[key];
+        input.onchange = () => {
+          root.dataset[key] = input.value;
+          try {
+            localStorage.setItem("naive_backlink:" + key, input.value);
+          } catch {}
+        };
+      }
+      document.getElementById("display").hidden = false;
+    </script>
+  </body>
+</html>
