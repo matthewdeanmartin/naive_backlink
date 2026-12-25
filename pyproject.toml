@@ -36,6 +36,11 @@ classifiers = [
     "License :: OSI Approved :: MIT License"
 ]
 
+[project.urls]
+Homepage = "https://matthewdeanmartin.github.io/naive_backlink/"
+Repository = "https://github.com/matthewdeanmartin/naive_backlink"
+Documentation = "https://github.com/matthewdeanmartin/naive_backlink#readme"
+
 [dependency-groups]
 dev = [
     # Called by make targets and scripts; CI used to install these with pipx.
