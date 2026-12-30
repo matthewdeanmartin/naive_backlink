@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "tag": "v0.1.0",
+  "version": "0.1.0",
+  "base_sha": "49f615c6a1deae60d5392711f6997b16769a9500",
+  "component": "default",
+  "repository": "matthewdeanmartin/naive_backlink",
+  "release_id": null,
+  "tag_sha": "",
+  "changelog": "CHANGELOG.md",
+  "version_files": []
+}

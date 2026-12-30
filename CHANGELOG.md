@@ -12,10 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed for any bug fixes.
 - Security in case of vulnerabilities.
 
-## [Unreleased]
-
+## [0.1.0] - 2026-12-30
 ### Added
-
+- Check reciprocal links with a Python library and command-line tool. Report direct and indirect evidence and a score.
 - Explore backlinks in a Tk desktop app with a selectable map, evidence tree, activity log, cancellation, cache controls and JSON export. Try Alice and Bob's offline demo with `naive_backlink gui --demo`.
 - Read PyPI project and release URLs from JSON, including `pypi:package-name` inputs. Inspect the original metadata field for return links.
 - Recognize GitHub account pages and check profile fields, social links, bio and profile README while skipping navigation.
@@ -27,7 +26,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add offline crawler and CLI regression tests, a local Chromium smoke test and a Python 3.11–3.14 core test matrix.
 
 ### Changed
-
 - Move the default cache to disposable temporary storage. Preserve explicit directories and leave existing caches untouched.
 - Make public suffix handling optional via `naive-backlink[domains]`. Basic hostname checks require no extra.
 - Use HTTPX2 for static pages. Install `naive-backlink[browser]` and Chromium to enable optional Playwright fallback.
@@ -37,16 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Expand the CLI, Python, configuration and scoring guides. Alice and Bob remain under suspicion.
 
 ### Fixed
-
 - Prefer a later `rel="me"` backlink over an ordinary link to the same page.
 - Apply candidate policy to seeds and redirects, match domain boundaries and count each final URL once.
 - Honor the inclusive hop limit, redirect cap and HTML byte limit. Preserve trailing slashes for relative link resolution.
 - Read project settings with Python's built-in TOML parser and preserve configured flags unless explicitly overridden.
 - Preserve HTTP errors during browser fallback and close cache connections after use.
 - Include the README in distribution metadata and correct the development status classifier.
-
-## [0.1.0] - 2025-10-14
-
-### Added
-
-- Check reciprocal links with a Python library and command-line tool. Report direct and indirect evidence and a score.
