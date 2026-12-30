@@ -29,8 +29,8 @@ API-only sites, Paid access only, etc.
 
 ## TODO
 
-Disable links to own domain (github.com/xyz to github.com/abc)
-Disable links to own subdomain (github.com/xyz to gist.github.com)
+Implemented by default: disable links to own domain (github.com/xyz to github.com/abc)
+Implemented by default: disable links to own subdomain (github.com/xyz to gist.github.com)
 Tree of links - Mostly implemented!
 
 ```
@@ -99,10 +99,9 @@ linktr.ee - no rel=me support?
 - many links on same domain because it is in a header
 - many links, but with a `?querystring` but it is all the same profile page
 
-## Double query?
+## Browser fallback
 
-- When to disable playwright?
-- Does it always need to run?
+Implemented as an optional retry after an HTTP crawl finds no evidence.
 
 ## Crawl blockers
 
@@ -111,12 +110,13 @@ linktr.ee - no rel=me support?
 - pypi.com
 - youtube.com (?)
 
-## bug
-- fails to crawl example.com, but will crawl https://example.com
+## Bare hostnames
+
+Implemented. A bare hostname uses HTTPS.
 
 ## JSON, XML, ETC Crawlers
 
-- pypi - blocked except via json
+- PyPI project and release JSON implemented.
 - mastodon - uncertain if blocked or not, API available
-- github - generally not blocked
+- GitHub profile recognition implemented. Monitor changes to profile markup.
 - twitter - blocked, very limited free API

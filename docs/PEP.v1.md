@@ -1,3 +1,6 @@
+> **Historical design draft.** See the [current guide](../README.md) and [configuration reference](configuration.md)
+> for shipped behavior. The proposed recognizers, penalties and example graphs below are design ideas.
+
 Of course. Based on the detailed analysis of the implementation and its divergence from the original spec, here is a revised PEP draft that incorporates the real-world lessons learned. This version formalizes the successful patterns from the code, such as the JS-rendering fallback, caching, and a more extensible model for evidence detection.
 
 -----
@@ -124,10 +127,10 @@ The API signature is expanded to allow for runtime policy overrides.
 ```python
 from naive_backlink import crawl_and_score, Result
 
-res: Result = crawl_and_score(
+res: Result = await crawl_and_score(
     origin_url="https://pypi.org/project/foo/",
     # Overrides
-    trusted_overrides=["https://example.com"],
+    trusted_overrides=["example.com"],
     # Mode flags
     only_whitelist=False,
     only_rel_me=False, # If true, ignores other recognizers

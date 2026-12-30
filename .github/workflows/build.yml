@@ -23,10 +23,13 @@ jobs:
           enable-cache: true
 
       - name: Install Dependencies
-        run: uv sync
+        run: uv sync --locked
 
       - name: Run make check
-        run: chmod +x ./*.sh && uv run make check
+        run: xvfb-run -a uv run --locked make check
+
+      - name: Check distributions
+        run: make build
 
       - name: Upload coverage reports to Codecov
         uses: codecov/codecov-action@v7.1.1
@@ -37,4 +40,18 @@ jobs:
         if: ${{ !cancelled() }}
         uses: codecov/test-results-action@v1.2.1
         with:
+          files: build/junit.xml
           token: ${{ secrets.CODECOV_TOKEN }}
+
+  core:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Test without browser dependencies
+        run: uv run --locked --no-dev --group test --python "${{ matrix.python }}" pytest -q

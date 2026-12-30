@@ -1,4 +1,10 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
 [project]
+readme = "README.md"
+license = "MIT"
 name = "naive_backlink"
 version = "0.1.0"
 description = "A naive backlink checker for non-cryptographic identity linking."
@@ -7,25 +13,19 @@ requires-python = ">=3.11"
 dependencies = [
     "httpx2>=2.0,<3",
     "beautifulsoup4",
-    "lxml",
-    "tldextract",
-    "playwright>=1.40.0",
     "diskcache>=5.6",
     "platformdirs>=4.0",
-
 ]
 
 classifiers = [
-    "Development Status :: 1 -Planning",
+    "Development Status :: 1 - Planning",
     "Environment :: Console",
-    "Framework :: Pydantic",
     "Intended Audience :: Developers",
     "Programming Language :: Python",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
-    # "Programming Language :: Python :: 3.15",
     "Topic :: Security",
     "Topic :: Software Development",
     "Topic :: Software Development :: Build Tools",
@@ -33,7 +33,6 @@ classifiers = [
     "Topic :: Software Development :: Quality Assurance",
     "Topic :: Software Development :: Testing",
     "Topic :: Utilities",
-    "License :: OSI Approved :: MIT License"
 ]
 
 [project.urls]
@@ -41,104 +40,36 @@ Homepage = "https://matthewdeanmartin.github.io/naive_backlink/"
 Repository = "https://github.com/matthewdeanmartin/naive_backlink"
 Documentation = "https://github.com/matthewdeanmartin/naive_backlink#readme"
 
+[project.optional-dependencies]
+domains = ["tldextract>=5"]
+browser = ["playwright>=1.40.0"]
+
 [dependency-groups]
-dev = [
-    # Called by make targets and scripts; CI used to install these with pipx.
-    "isort",
-    "black",
-    "hatch",
-
-    "dnspython",
-    "httpx2-pytest",
-    "jiggle-version>=2.0.1",
-    "maturin>=1.9.6; python_version >= '3.14'",
-    "pydantic>=2.12.0; python_version >= '3.14'",
-    "troml-dev-status>=0.6.0",
-    "git2md",
-    "pyclean; python_version >= '3.12'",
-    "strip-docs>=1.0; python_version >= '3.12'",
-    "gha-update; python_version >= '3.12'",
-    "mkdocstrings[python]",
-    "mkdocs; python_version >= '3.12'",
-    "mdformat",
-    # plugin finder
-    "packaging",
-    # mpy
-    "mypy",
-    "types-toml",
-    "types-jsonschema",
-    # reports
-
-    # build
-    "vermin",
-    "metametameta>=0.1.14",
-    "hatchling",
-    "ruff>=0.12.0",
-    "pylint",
-    "bandit",
-    "pre-commit",
-    # testing tools
+test = [
     "pytest",
     "pytest-cov",
-    "pytest-xdist>=3.5.0",
-    "pytest-randomly>=3.15.0",
-    "pytest-sugar>=0.9.7",
-    "pytest-mock",
-    "pytest-unused-fixtures",
-    "hypothesis[cli]",
-    "detect-test-pollution",
     "pytest-timeout>=2.4.0",
-    # docs
-    "interrogate>=1.5.0",
-    "pydoctest==0.2.1",
-    "pdoc3>=0.5.0",
-    "mdformat>=0.5.0",
-    "linkcheckmd>=1.4.0",
-    "codespell>=2.2.6",
-    "pyenchant>=3.2.2",
-    "keepachangelog-manager-fork>=6.11.1",
+    "hypothesis>=6.179.0",
 ]
-
-#[project.optional-dependencies]
-#test = [
-#
-#]
+dev = [
+    {include-group = "test"},
+    "bandit",
+    "git2md",
+    "jiggle-version>=2.0.1",
+    "keepachangelog-manager-fork>=6.11.1",
+    "metametameta>=0.1.14",
+    "mypy",
+    "playwright>=1.40.0",
+    "pre-commit",
+    "pylint",
+    "ruff>=0.17.8",
+    "troml-dev-status>=0.6.0",
+    "twine>=7",
+    "tldextract>=5",
+]
 
 [project.scripts]
 naive_backlink = "naive_backlink.cli:main"
-
-[tool.naive_backlink]
-# Default configuration as specified in the PEP
-max_hops = 3
-max_redirects = 5
-max_outlinks = 50
-timeout = 5.0 # seconds
-max_content_bytes = 1048576 # 1 MiB
-user_agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.0.0 Safari/537.36"
-
-# Default trusted and blacklisted domains
-trusted = [
-    "*.social",
-    "github.com",
-    "gitlab.com",
-    "bitbucket.org",
-    "twitter.com",
-    "x.com",
-    "bsky.app",
-    "linkedin.com",
-]
-blacklist = [
-    "google.com",
-    "bing.com",
-    "duckduckgo.com",
-    "libraries.io",
-    "grep.app",
-    "sourcegraph.com",
-    "pastebin.com",
-    "bit.ly",
-    "t.co",
-    "tinyurl.com",
-]
 
 # changelogmanager (keepachangelog-manager-fork) drives the release workflows.
 # See .github/workflows/create_draft_release.yml and release.yml.
@@ -168,4 +99,8 @@ package = true
 [tool.uv.pip]
 universal = true
 [tool.ruff.lint]
-ignore = ["RUF100", "BLE001", "C414", "G201", "PYI034", "S110", "SIM102", "SIM103", "TRY002", "E402"]
+select = ["E4", "E7", "E9", "F", "I"]
+
+[tool.pytest.ini_options]
+testpaths = ["test"]
+timeout = 15

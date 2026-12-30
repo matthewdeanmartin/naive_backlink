@@ -1,3 +1,6 @@
+> **Historical design draft.** See the [current guide](../README.md) and [configuration reference](configuration.md)
+> for shipped behavior. The proposed recognizers, penalties and example graphs below are design ideas.
+
 # PEP: Naive Backlink Checker
 
 - **PEP**: TBD

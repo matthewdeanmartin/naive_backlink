@@ -150,19 +150,20 @@
         <div>
           <h2>Trace your own links</h2>
           <p>
-            In a source checkout, replace the sample URL with your site. The second command narrows the
-            crawl to links explicitly marked as belonging to the same person.
+            Explore the offline map, check a PyPI package or GitHub profile, or save the evidence as JSON.
+            Alice and Bob can still be foreign state actors.
           </p>
         </div>
-        <pre><code>uv run naive_backlink verify https://blog.example
-
-uv run naive_backlink verify --only-rel-me https://blog.example</code></pre>
+        <pre><code>pipx install naive-backlink
+naive_backlink gui --demo
+naive_backlink verify pypi:attrs --explain
+naive_backlink crawl blog.example --json -</code></pre>
       </section>
       <details open>
         <summary>How strong is the evidence?</summary>
         <p>
-          A round trip between two profiles suggests a connection. An indirect path through a third site
-          leaves more room for coincidence. Neither proves who controls an account.
+          A direct return link marked <code>rel="me"</code> earns 85 points. A plain backlink earns 25
+          and an indirect link earns 2. The score measures link evidence. It cannot prove who controls an account.
         </p>
       </details>
     </main>

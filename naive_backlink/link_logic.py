@@ -2,23 +2,39 @@
 from __future__ import annotations
 
 import fnmatch
-import logging  # Added logging
 import os
 from collections.abc import Iterable
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Literal
 from urllib.parse import urljoin, urlparse
 
-import tldextract  # optional dependency
 from bs4 import BeautifulSoup, Tag
 
 from naive_backlink.models import EvidenceRecord, LinkDetails, URLContext
+from naive_backlink.platforms import (
+    canonical_page,
+    github_login,
+    project_url,
+    pypi_endpoint,
+)
 
-log = logging.getLogger(__name__)  # Added logger
+
+@lru_cache(maxsize=1)
+def domain_extractor():
+    """Only the domains extra needs the bundled public suffix data."""
+    try:
+        from tldextract import TLDExtract
+    except ImportError as exc:
+        raise ValueError(
+            "Install naive-backlink[domains] to use registrable domains"
+        ) from exc
+    return TLDExtract(suffix_list_urls=(), cache_dir=None)
+
 
 SameDomainPolicy = Literal["follow", "no-self-domain", "no-self-domain-or-subdomain"]
 
-# Add near top
+
 EXTENSION_DENYLIST = {
     # images
     ".png",
@@ -96,7 +112,7 @@ def _path_ext(u: str) -> str:
         # strip query/fragment; use os.path splitext on the path
         _, ext = os.path.splitext(p.path.lower())
         return ext
-    except Exception:
+    except ValueError:
         return ""
 
 
@@ -109,7 +125,7 @@ def is_probably_html_url(u: str) -> bool:
         return False
     ext = _path_ext(u)
     if ext and ext in EXTENSION_DENYLIST:
-        return False
+        return pypi_endpoint(u) is not None
     return True
 
 
@@ -117,11 +133,8 @@ def _rel_list(tag: Tag) -> list[str]:
     rel = tag.get("rel", None)
     if not rel:
         return []
-    if isinstance(rel, str):
-        string_rel = rel.split()
-        [r.strip().lower() for r in string_rel if isinstance(r, str)]
-
-    return [r.strip().lower() for r in rel if isinstance(r, str)]
+    tokens = rel.split() if isinstance(rel, str) else rel
+    return [r.strip().lower() for r in tokens if isinstance(r, str)]
 
 
 def _is_asset_rel(tag: Tag) -> bool:
@@ -130,21 +143,37 @@ def _is_asset_rel(tag: Tag) -> bool:
     return any(r in NON_HTML_REL for r in rels)
 
 
-def _scheme(u: str) -> str:
-    try:
-        return urlparse(u).scheme.lower()
-    except Exception:
-        return ""
-
-
 def is_fetchable_url(u: str) -> bool:
-    """Return True iff URL uses a scheme we can actually fetch (http/https)."""
-    return _scheme(u) in ALLOWED_SCHEMES
+    """Require a valid HTTP(S) authority without embedded credentials."""
+    try:
+        parts = urlparse(u)
+        return (
+            parts.scheme in ALLOWED_SCHEMES
+            and bool(parts.hostname)
+            and not any(c.isspace() for c in parts.netloc)
+            and parts.username is None
+            and parts.port != 0
+            and chr(92) not in parts.netloc
+        )
+    except ValueError:
+        return False
+
+
+def input_url(value: str) -> str:
+    """Accept bare hostnames only at the user input boundary."""
+    value = value.strip()
+    if value.startswith("pypi:"):
+        return project_url(value[5:])
+    if "://" not in value and not value.startswith("/"):
+        value = "https://" + value
+    if not is_fetchable_url(value):
+        raise ValueError(f"Expected an HTTP(S) URL or hostname, got {value!r}")
+    return canonical_page(value.split("#", 1)[0])
 
 
 @dataclass(frozen=True)
 class LogicConfig:
-    """Updated LogicConfig to hold new policy settings."""
+    """Policy shared by both transports."""
 
     max_outlinks: int
     trusted_domains: list[str]
@@ -159,106 +188,18 @@ class LogicConfig:
     only_whitelist: bool = False
 
 
-def _host_and_hostpath(u: str) -> tuple[str, str]:
-    """
-    Returns (host, host+path) both lowercased and normalized:
-      ("github.com", "github.com/sponsors?page=2" -> "github.com/sponsors")
-    Query/fragment are ignored for matching.
-    """
-    try:
-        p = urlparse(normalize_url(u))
-        host = (p.netloc or "").lower()
-        path = (p.path or "").lstrip("/").lower()
-        hostpath = f"{host}/{path}" if path else host  # "host" alone if no path
-        return host, hostpath
-    except Exception:
-        return "", ""
-
-
-# def is_blacklisted(u: str, cfg: LogicConfig) -> bool:
-#     """
-#     Match against blacklist patterns using fnmatch (supports '*' and '?').
-#
-#     Patterns are compared against:
-#       1) host          e.g., 'joinmastodon.org'
-#       2) host+path     e.g., 'github.com/sponsors', 'github.com/solutions/xyz'
-#     Also try with an added '/*' suffix normalization for domain-wide patterns.
-#
-#     Patterns are compared against multiple normalized variants of the URL:
-#       - host (e.g., 'github.com')
-#       - host + '/' and host + '/*'
-#       - host + path (e.g., 'github.com/sponsors')
-#       - host + path + '/' and host + path + '/*'
-#     This ensures that a pattern like 'github.com/sponsors/*' matches both
-#     'https://github.com/sponsors' and deeper paths such as
-#     'https://github.com/sponsors/pypa'.
-#     """
-#     patterns = (cfg.blacklist_patterns or [])
-#     if not patterns:
-#         return False
-#
-#     host, hostpath = _host_and_hostpath(u)
-#     if not host:
-#         return False  # Can't match on an empty host
-#
-#     # Build candidate forms to test against
-#     candidates = {
-#         host,
-#         f"{host}/",
-#         f"{host}/*",
-#         hostpath,
-#         f"{hostpath}/",
-#         f"{hostpath}/*",
-#     }
-#
-#     for pat in patterns:
-#         p = pat.lower().strip()
-#         # direct fnmatch against all candidates
-#         if any(fnmatch.fnmatchcase(c, p) for c in candidates):
-#             return True
-#
-#         # handle leading '*.' wildcard for subdomain rules like '*.example.com/*'
-#         if p.startswith("*."):
-#             suffix = p[2:].replace("/*", "").rstrip("/")
-#             # require that host is a subdomain of suffix, not equal to it
-#             if host.endswith(suffix) and host != suffix:
-#                 return True
-#
-#     return False
-
-
 def _match_url_against_patterns(u: str, patterns: list[str]) -> bool:
-    """Generic fnmatch helper used by is_blacklisted and is_whitelisted."""
-    if not patterns:
-        return False
-
-    host, hostpath = _host_and_hostpath(u)
-    if not host:
-        return False  # Can't match on an empty host
-
-    # Build candidate forms to test against
-    candidates = {
-        host,
-        f"{host}/",
-        f"{host}/*",
-        hostpath,
-        f"{hostpath}/",
-        f"{hostpath}/*",
-    }
-
-    for pat in patterns:
-        p = pat.lower().strip()
-        # direct fnmatch against all candidates
-        if any(fnmatch.fnmatchcase(c, p) for c in candidates):
-            return True
-
-        # handle leading '*.' wildcard for subdomain rules like '*.example.com/*'
-        if p.startswith("*."):
-            suffix = p[2:].replace("/*", "").rstrip("/")
-            # require that host is a subdomain of suffix, not equal to it
-            if host.endswith(suffix) and host != suffix:
+    """Match the hostname separately so a wildcard never consumes a URL path."""
+    parsed = urlparse(normalize_url(u))
+    host = (parsed.hostname or "").rstrip(".")
+    path = parsed.path.lower().lstrip("/")
+    for pattern in patterns:
+        domain, sep, glob = pattern.lower().strip().partition("/")
+        if host and fnmatch.fnmatchcase(host, domain):
+            if not sep or any(
+                fnmatch.fnmatchcase(item, glob) for item in (path, path + "/")
+            ):
                 return True
-
     return False
 
 
@@ -299,12 +240,12 @@ def normalize_url(url: str) -> str:
             path=path,
             fragment="",
         ).geturl()
-    except Exception:
+    except ValueError:
         return url
 
 
 def _netloc(host_url: str) -> str:
-    return urlparse(host_url).netloc.lower()
+    return (urlparse(host_url).hostname or "").rstrip(".")
 
 
 def _registrable_domain_or(host: str, fallback_to_host: bool = True) -> str:
@@ -313,10 +254,10 @@ def _registrable_domain_or(host: str, fallback_to_host: bool = True) -> str:
     Falls back to host (minus a leading 'www.') if not.
     """
     try:
-        ext = tldextract.extract(host)
+        ext = domain_extractor()(host)
         if ext.domain and ext.suffix:
             return f"{ext.domain}.{ext.suffix}".lower()
-    except Exception:
+    except ValueError:
         pass  # no qa # nosec
     if fallback_to_host:
         return host.removeprefix("www.")
@@ -362,6 +303,31 @@ def extract_href_elements(soup: BeautifulSoup) -> list[Tag]:
     return list(anchors) + list(links)
 
 
+def allowed_candidate(url: str, origin_url: str, cfg: LogicConfig) -> bool:
+    """Apply the same policies to seeds, discovered links and redirect targets."""
+    if not is_probably_html_url(url) or normalize_url(url) == normalize_url(origin_url):
+        return False
+    if _is_same_domain_blocked(_netloc(url), _netloc(origin_url), cfg):
+        return False
+    if cfg.only_whitelist:
+        if _netloc(url) in ("github.com", "www.github.com") and not github_login(url):
+            return False
+        return is_whitelisted(url, cfg)
+    return not is_blacklisted(url, cfg)
+
+
+def resolve_href(base: str, el: Tag) -> str | None:
+    """One malformed link should not lose an entire page."""
+    href = el.get("href")
+    if not isinstance(href, str) or not href or _is_asset_rel(el):
+        return None
+    try:
+        resolved = urljoin(base, href).split("#", 1)[0]
+    except ValueError:
+        return None
+    return canonical_page(resolved) if is_fetchable_url(resolved) else None
+
+
 def queue_candidates_from_origin(
     current_url: str,
     origin_url: str,
@@ -370,63 +336,19 @@ def queue_candidates_from_origin(
     already_queued: Iterable[str],
     visited: Iterable[str],
 ) -> list[str]:
-    """
-    From the origin page, choose outbound candidate URLs to crawl next hop.
-    Considers both <a href> and <link href>.
-
-    Applies blacklist and (if enabled) whitelist logic.
-    """
+    """Use normalized keys for deduplication, preserving slashes for requests."""
     out: list[str] = []
-    # origin_domain = urlparse(origin_url).netloc
-
-    queued_set = set(already_queued)
-    visited_set = set(visited)
-
-    origin_host = _netloc(origin_url)
-
+    known = set(already_queued) | set(visited)
     for el in elements:
-        if len(out) >= cfg.max_outlinks:
-            break
-        href = el.get("href")
-        if not href:
+        resolved = resolve_href(current_url, el)
+        if not resolved or not allowed_candidate(resolved, origin_url, cfg):
             continue
-
-        # Skip obvious non-HTML assets by rel
-        if _is_asset_rel(el):
-            continue
-
-        resolved = urljoin(current_url, href)  # type: ignore[arg-type,type-var]
-        norm = normalize_url(resolved)  # type: ignore[arg-type]
-
-        # only follow http/https
-        if not is_fetchable_url(norm):
-            continue
-
-        # --- NEW: Whitelist Mode Check ---
-        if cfg.only_whitelist and not is_whitelisted(norm, cfg):
-            log.debug("[Whitelist Mode] Skipping non-whitelisted URL: %s", norm)
-            continue
-
-        # --- Blacklist Mode Check (default) ---
-        if not cfg.only_whitelist and is_blacklisted(norm, cfg):
-            log.debug("[Blacklist Mode] Skipping blacklisted URL: %s", norm)
-            continue
-
-        # Only follow likely-HTML targets (blocks .png/.ico/.svg/... before GET)
-        if not is_probably_html_url(resolved):  # type: ignore[arg-type]
-            continue
-
-        cand_host = _netloc(norm)
-
-        # same-domain policy gate
-        if _is_same_domain_blocked(cand_host, origin_host, cfg):
-            continue
-
-        if norm in visited_set or norm in queued_set or norm in out:
-            continue
-
-        out.append(norm)
-
+        key = normalize_url(resolved)
+        if key not in known:
+            known.add(key)
+            out.append(resolved)
+            if len(out) >= cfg.max_outlinks:
+                break
     return out
 
 
@@ -439,79 +361,34 @@ def queue_candidates_from_pivot(
     already_queued: Iterable[str],
     visited: Iterable[str],
 ) -> list[str]:
-    """
-    Select pivot→neighbor candidates (B → C) from a non-origin page.
-    Constraints:
-      - http/https only
-      - exclude origin URL/host (we already tested B ↔ A separately)
-      - dedupe against visited/queued
-      - respect max_outlinks
-      - allow same-domain as pivot; the "no-self-domain*" policy is relative to ORIGIN,
-        not the pivot (keeps exploration focused on distinct surfaces from A).
-
-    Applies blacklist and (if enabled) whitelist logic.
-    """
-    out: list[str] = []
-    queued_set = set(already_queued)
-    visited_set = set(visited)
-    origin_host = _netloc(origin_url)
-
-    for el in elements:
-        if len(out) >= cfg.max_outlinks:
-            break
-        href = el.get("href")
-        if not href:
-            continue
-        if _is_asset_rel(el):
-            continue
-        resolved = normalize_url(urljoin(current_url, href))  # type: ignore[arg-type,type-var]
-        if not is_fetchable_url(resolved):
-            continue
-
-        # --- NEW: Whitelist Mode Check ---
-        if cfg.only_whitelist and not is_whitelisted(resolved, cfg):
-            log.debug("[Whitelist Mode] Skipping non-whitelisted URL: %s", resolved)
-            continue
-
-        # --- Blacklist Mode Check (default) ---
-        if not cfg.only_whitelist and is_blacklisted(resolved, cfg):
-            log.debug("[Blacklist Mode] Skipping blacklisted URL: %s", resolved)
-            continue
-        if not is_probably_html_url(resolved):
-            continue
-        if resolved == origin_url or _netloc(resolved) == origin_host:
-            continue  # do not chase back into A here
-        if resolved in visited_set or resolved in queued_set or resolved in out:
-            continue
-        out.append(resolved)
-    return out
-
-
-# ---------- Backlink detection & classification ----------
+    """Policy is relative to the original page, including at later hops."""
+    return queue_candidates_from_origin(
+        current_url,
+        origin_url,
+        elements,
+        cfg,
+        already_queued,
+        set(visited) | {normalize_url(pivot_url)},
+    )
 
 
 def detect_backlink_element(
     current_url: str,
     origin_url: str,
     elements: Iterable[Tag],
+    aliases: Iterable[str] = (),
 ) -> Tag | None:
-    """
-    Return the first tag (either <a> or <link>) on current_url that links back to origin_url.
-    """
-    norm_origin = normalize_url(origin_url)
+    """Prefer a rel=me link to any plain link, regardless of document order."""
+    targets = {normalize_url(origin_url), *map(normalize_url, aliases)}
+    weak = None
     for el in elements:
-        href = el.get("href")
-        if not href:
-            continue
-        resolved = normalize_url(urljoin(current_url, href))  # type: ignore[arg-type,type-var]
-
-        # ignore non-fetchable links (mailto:, tel:, javascript:, data:, etc.)
-        if not is_fetchable_url(resolved):
-            continue
-
-        if resolved == norm_origin:
-            return el
-    return None
+        resolved = resolve_href(current_url, el)
+        if resolved and normalize_url(resolved) in targets:
+            if "me" in _rel_list(el):
+                return el
+            if weak is None:
+                weak = el
+    return weak
 
 
 def classify_backlink(
@@ -521,7 +398,7 @@ def classify_backlink(
     Returns (kind, classification, trusted_surface).
     - classification: 'strong' iff rel~="me" (works for both <a> and <link>)
     - kind: 'rel-me' when strong, otherwise 'backlink'
-    - trusted_surface: domain substring match against cfg.trusted_domains
+    - trusted_surface: exact domain or a child domain
     """
     rel = _rel_list(tag)
     is_strong = "me" in rel
@@ -529,7 +406,12 @@ def classify_backlink(
     classification = "strong" if is_strong else "weak"
 
     source_domain = _netloc(source_url)
-    trusted_surface = any(d in source_domain for d in (cfg.trusted_domains or []))
+    trusted_surface = any(
+        source_domain.endswith("." + domain.removeprefix("*."))
+        or source_domain == domain
+        for entry in cfg.trusted_domains
+        if (domain := entry.lower().strip().rstrip("."))
+    )
     return kind, classification, trusted_surface
 
 
@@ -550,6 +432,7 @@ def make_evidence(
         target=URLContext(url=normalize_url(source_url), context="candidate-page"),
         link=LinkDetails(
             html=str(tag),
+            href=str(tag.get("href", "")),
             rel=rel_vals,
             nofollow=(
                 "nofollow" in rel_vals
@@ -558,30 +441,5 @@ def make_evidence(
         classification=classification,  # type: ignore[arg-type]
         hops=hops,
         trusted_surface=trusted_surface,
-    )
-
-
-def make_indirect_evidence(
-    origin_url: str,
-    pivot_url: str,
-    neighbor_url: str,
-    hops: int,
-    ordinal: int,
-) -> EvidenceRecord:
-    """
-    Record A ↔ B ↔ C where:
-      - A(origin) ↔ B(direct mutual)
-      - B ↔ C (mutual)
-    Classification = 'indirect'. Kind kept as 'backlink' for scoring simplicity.
-    """
-    return EvidenceRecord(
-        id=f"e-indirect-{ordinal}",
-        kind="backlink",
-        source=URLContext(url=normalize_url(origin_url), context="origin-page"),
-        target=URLContext(url=normalize_url(neighbor_url), context="candidate-page"),
-        link=None,
-        classification="indirect",
-        hops=hops,
-        trusted_surface=False,
-        notes=f"INDIRECT via pivot={normalize_url(pivot_url)} chain={normalize_url(origin_url)}<->{normalize_url(pivot_url)}<->{normalize_url(neighbor_url)}",
+        path=[normalize_url(origin_url), normalize_url(source_url)],
     )

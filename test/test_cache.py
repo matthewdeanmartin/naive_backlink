@@ -4,7 +4,7 @@ import pathlib
 from naive_backlink.cache import CacheConfig, FileCache
 
 
-def test_set_and_get_html_ok_lowercases_headers_and_content_type(tmp_path):
+def test_set_and_get_html_ok_lowercases_headers_and_content_type(tmp_path, request):
     cfg = CacheConfig(
         enabled=True,
         directory=str(tmp_path / "nb_cache"),
@@ -12,6 +12,7 @@ def test_set_and_get_html_ok_lowercases_headers_and_content_type(tmp_path):
         store_errors=False,
     )
     fc = FileCache(cfg, app_name="naive_backlink_test")
+    request.addfinalizer(fc.close)
 
     url = "https://example.org/page"
     fc.set_html_ok(
@@ -35,7 +36,7 @@ def test_set_and_get_html_ok_lowercases_headers_and_content_type(tmp_path):
     assert "ok" in got["text"]
 
 
-def test_not_caching_errors_by_default(tmp_path):
+def test_not_caching_errors_by_default(tmp_path, request):
     cfg = CacheConfig(
         enabled=True,
         directory=str(tmp_path / "nb_cache"),
@@ -43,6 +44,7 @@ def test_not_caching_errors_by_default(tmp_path):
         store_errors=False,
     )
     fc = FileCache(cfg)
+    request.addfinalizer(fc.close)
 
     url = "https://example.org/bad"
     # Should be ignored because status != 200 and store_errors = False
@@ -57,7 +59,7 @@ def test_not_caching_errors_by_default(tmp_path):
     assert fc.get(url) is None
 
 
-def test_caching_errors_when_enabled(tmp_path):
+def test_caching_errors_when_enabled(tmp_path, request):
     cfg = CacheConfig(
         enabled=True,
         directory=str(tmp_path / "nb_cache"),
@@ -65,6 +67,7 @@ def test_caching_errors_when_enabled(tmp_path):
         store_errors=True,  # now we keep non-200
     )
     fc = FileCache(cfg)
+    request.addfinalizer(fc.close)
 
     url = "https://example.org/bad"
     fc.set_html_ok(
@@ -81,7 +84,7 @@ def test_caching_errors_when_enabled(tmp_path):
     assert got["text"] == "server down"
 
 
-def test_os_default_directory_uses_platformdirs(tmp_path, monkeypatch):
+def test_os_default_directory_uses_platformdirs(tmp_path, monkeypatch, request):
     # Monkeypatch the imported symbol used in cache.py
     from naive_backlink import cache as cache_mod
 
@@ -100,6 +103,7 @@ def test_os_default_directory_uses_platformdirs(tmp_path, monkeypatch):
         store_errors=False,
     )
     fc = FileCache(cfg, app_name="naive_backlink_test")
+    request.addfinalizer(fc.close)
     # Force creation (constructor already calls it, but this is harmless)
     fc.create_cache_object()
 
@@ -109,7 +113,7 @@ def test_os_default_directory_uses_platformdirs(tmp_path, monkeypatch):
     assert cache_dir == target_dir
 
 
-def test_create_cache_object_idempotent(tmp_path):
+def test_create_cache_object_idempotent(tmp_path, request):
     cfg = CacheConfig(
         enabled=True,
         directory=str(tmp_path / "nb_cache"),
@@ -117,6 +121,7 @@ def test_create_cache_object_idempotent(tmp_path):
         store_errors=False,
     )
     fc = FileCache(cfg)
+    request.addfinalizer(fc.close)
     first_dir = str(fc._cache.directory)  # type: ignore[attr-defined]
     # Call twice; should not recreate or change directory
     fc.create_cache_object()

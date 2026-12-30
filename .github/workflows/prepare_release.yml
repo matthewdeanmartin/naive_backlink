@@ -83,11 +83,11 @@ jobs:
           VERSION: ${{ needs.bump.outputs.version }}
         run: uv run --no-sync kaclm release-verify --version "$VERSION" --dist dist
       - name: Validate distribution metadata
-        run: uvx --from 'twine>=7' twine check --strict dist/*
+        run: uv run --no-sync twine check --strict dist/*
       - name: Install Dependencies
-        run: uv sync
+        run: uv sync --locked
       - name: Run make check
-        run: chmod +x ./*.sh && uv run make check
+        run: xvfb-run -a uv run --locked make check
 
   pull-request:
     name: Open pull request

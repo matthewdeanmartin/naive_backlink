@@ -1,113 +1,50 @@
-.EXPORT_ALL_VARIABLES:
+# Run with "uv run --locked make check" or use make directly.
+RUN := uv run --locked
+SOURCES := naive_backlink test scripts example.py
 
+.PHONY: check test lint mypy pylint bandit format pre-commit check_changelog build publish live browser metadata
+check: lint mypy pylint bandit test check_changelog metadata
 
-# if you wrap everything in uv run, it runs slower.
-ifeq ($(origin VIRTUAL_ENV),undefined)
-    VENV := uv run
-else
-    VENV :=
-endif
+test:
+	$(RUN) pytest -q --cov=naive_backlink --cov-branch --cov-report=term --cov-report=xml --cov-fail-under=80 --junitxml=build/junit.xml
 
-uv.lock: pyproject.toml
-	@echo "Installing dependencies"
-	@uv sync
-
-# tests can't be expected to pass if dependencies aren't installed.
-# tests are often slow and linting is fast, so run tests on linted code.
-test: uv.lock
-	@echo "Running unit tests"
-	# $(VENV) pytest --doctest-modules naive_backlink
-	# $(VENV) python -m unittest discover
-	$(VENV) pytest test -vv -n 2 --cov=naive_backlink --cov-report=html --cov-fail-under 5 --cov-branch --cov-report=xml --junitxml=junit.xml -o junit_family=legacy --timeout=5 --session-timeout=600
-	$(VENV) bash ./scripts/test.sh
-#	$(VENV) bash basic_test_with_logging.sh
-
-isort:  
-	@echo "Formatting imports"
-	$(VENV) isort .
-
-jiggle_version:
-ifeq ($(CI),true)
-	@echo "Running in CI mode"
-	$(VENV) jiggle_version check
-else
-	@echo "Running locally"
-	$(VENV) jiggle_version hash-all
-	# jiggle_version bump --increment auto
-endif
-
-black:  isort  jiggle_version
-	@echo "Formatting code"
-	$(VENV) metametameta pep621
-	$(VENV) black naive_backlink # --exclude .venv
-	$(VENV) black test # --exclude .venv
-	$(VENV) git2md naive_backlink --ignore __init__.py __pycache__ --output SOURCE.md
-
-pre-commit:  isort black
-	@echo "Pre-commit checks"
-	$(VENV) pre-commit run --all-files
-
-bandit:  
-	@echo "Security checks"
-	$(VENV)  bandit naive_backlink -r --quiet
-
-pylint:  isort black
-	@echo "Linting with pylint"
-	$(VENV) ruff check --fix
-	$(VENV) pylint naive_backlink --fail-under 9.2
-
-
-check: mypy test pylint bandit update_dev_status dog_food
-
-publish: test
-	rm -rf dist && hatch build
+lint:
+	$(RUN) ruff check .
+	$(RUN) ruff format --check $(SOURCES)
 
 mypy:
-	$(VENV) echo $$PYTHONPATH
-	$(VENV) mypy naive_backlink --ignore-missing-imports --check-untyped-defs
+	$(RUN) mypy naive_backlink --ignore-missing-imports --check-untyped-defs
 
+pylint:
+	$(RUN) pylint naive_backlink --fail-under 9.2
 
-check_docs:
-	$(VENV) interrogate naive_backlink --verbose  --fail-under 70
-	$(VENV) pydoctest --config .pydoctest.json | grep -v "__init__" | grep -v "__main__" | grep -v "Unable to parse"
+bandit:
+	$(RUN) bandit naive_backlink -r --quiet
 
-make_docs:
-	pdoc naive_backlink --html -o docs --force
+format:
+	$(RUN) ruff check --fix $(SOURCES)
+	$(RUN) ruff format $(SOURCES)
 
-check_md:
-	$(VENV) linkcheckMarkdown README.md
-	$(VENV) markdownlint README.md --config .markdownlintrc
-	$(VENV) mdformat README.md docs/*.md
-
-
-check_spelling:
-	$(VENV) pylint naive_backlink --enable C0402 --rcfile=.pylintrc_spell
-	$(VENV) pylint docs --enable C0402 --rcfile=.pylintrc_spell
-	$(VENV) codespell README.md --ignore-words=private_dictionary.txt
-	$(VENV) codespell naive_backlink --ignore-words=private_dictionary.txt
-	$(VENV) codespell docs --ignore-words=private_dictionary.txt
+pre-commit:
+	$(RUN) pre-commit run --all-files
 
 check_changelog:
-	# pipx install keepachangelog-manager
-	$(VENV) kaclm validate
+	$(RUN) kaclm validate
 
-check_all_docs: check_docs check_md check_spelling check_changelog
+metadata:
+	$(RUN) jiggle_version check
+	$(RUN) metametameta sync-check
 
-check_self:
-	# Can it verify itself?
-	$(VENV) ./scripts/dog_food.sh
+build:
+	uv build --no-sources
+	$(RUN) twine check --strict dist/*
 
-core_all_tests:
-	./scripts/exercise_core_all.sh naive_backlink "compile --in examples/compile/src --out examples/compile/out --dry-run"
-	uv sync
+# As before, this target only builds local artifacts.
+publish: check build
 
-update_dev_status:
-	troml-dev-status update .
+# Optional checks outside the deterministic build.
+live:
+	$(RUN) bash scripts/test.sh
 
-dog_food:
-	troml-dev-status validate .
-	metametameta sync-check
-	# troml-dev-status --totalhelp
-	# bitrab
-	# pycodetags <command?>
-	# cli-tool-audit
+browser:
+	$(RUN) python -m scripts.browser_smoke

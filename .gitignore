@@ -208,3 +208,6 @@ __marimo__/
 
 .idea
 /SOURCE.md
+
+/.naive_backlink_cache/
+/junit.xml

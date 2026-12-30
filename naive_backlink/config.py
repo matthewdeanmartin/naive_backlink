@@ -1,24 +1,12 @@
-# naive_backlink/config.py
-"""
-Centralized configuration management.
-
-Handles loading defaults, merging in settings from pyproject.toml,
-and applying runtime overrides.
-"""
+"""Configuration precedence is defaults, project TOML, then explicit overrides."""
 
 from __future__ import annotations
 
-import logging
-from collections.abc import MutableMapping
+import math
+import tomllib
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
-
-try:
-    import tomli
-except ImportError:
-    tomli = None  # type: ignore
-
-log = logging.getLogger(__name__)
 
 # This is the list of "well-known ID sites" for whitelist mode.
 # By default, it's just a few examples. Users can override this
@@ -42,6 +30,7 @@ DEFAULT_WHITELIST = [
 DEFAULT_CONFIG: dict[str, Any] = {
     "use_playwright_as_fallback": False,
     "max_hops": 3,
+    "max_global_concurrency": 16,
     "max_redirects": 5,
     "max_outlinks": 50,
     "timeout": 10.0,
@@ -53,7 +42,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # --- Policy & Mode Settings ---
     "only_whitelist": False,  # If True, ONLY crawl URLs matching the whitelist
     "only_rel_me": False,  # If True, ONLY create evidence for rel="me" links
-    "trusted": [],  # Domains to boost score (not implemented in scoring yet)
+    "trusted": [],  # Annotates evidence without changing scores
     "whitelist": DEFAULT_WHITELIST,  # Patterns for --only-well-known-id-sites
     # 🔒 Wildcard denylist (fnmatch). Case-insensitive match on host and host+path.
     # This is the default mode (blacklist).
@@ -84,8 +73,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "stackoverflow.co",
         "stackoverflow.co/*",
         "stackoverflow.blog*",
-        "https://github.githubassets.com",
-        "https://github.githubassets.com/*api.stackexchange.com",
+        "github.githubassets.com",
+        "api.stackexchange.com",
         "data.stackexchange.com",
         "stackoverflow.com/users/signup*",
         # noise?
@@ -101,73 +90,64 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "use_registrable_domain": False,
     "cache": {
         "enabled": True,
-        "directory": ".naive_backlink_cache",
+        "directory": "temp",
         "expire_seconds": 24 * 3600,  # 1 day
-        "store_errors": False,
+        "refresh": False,
     },
 }
 
 
-def _deep_merge_dict(
-    base: MutableMapping[str, Any], overrides: MutableMapping[str, Any]
-) -> MutableMapping[str, Any]:
-    """Recursively merge dicts."""
-    for key, value in overrides.items():
-        if isinstance(value, MutableMapping) and isinstance(
-            base.get(key), MutableMapping
+def validate_config(config: dict[str, Any]) -> None:
+    """Reject invalid settings before opening a cache or making requests."""
+    for key in (
+        "max_hops",
+        "max_outlinks",
+        "max_redirects",
+        "max_global_concurrency",
+        "max_content_bytes",
+    ):
+        minimum = 0 if key in ("max_hops", "max_redirects") else 1
+        if type(config[key]) is not int or config[key] < minimum:
+            raise ValueError(f"{key} must be an integer >= {minimum}")
+    timeout = config["timeout"]
+    if type(timeout) not in (float, int) or not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("timeout must be positive and finite")
+    if config["same_domain_policy"] not in (
+        "follow",
+        "no-self-domain",
+        "no-self-domain-or-subdomain",
+    ):
+        raise ValueError("Unknown same_domain_policy")
+    for key in ("trusted", "whitelist", "blacklist"):
+        if not isinstance(config[key], list) or not all(
+            isinstance(item, str) for item in config[key]
         ):
-            base[key] = _deep_merge_dict(base[key], value)
-        else:
-            base[key] = value
-    return base
+            raise ValueError(f"{key} must be a list of strings")
+    cache = config["cache"]
+    if type(cache["expire_seconds"]) is not int or cache["expire_seconds"] <= 0:
+        raise ValueError("cache.expire_seconds must be a positive integer")
+    if not isinstance(cache["directory"], str) or not cache["directory"].strip():
+        raise ValueError("Specify a cache directory")
+    for key, default in DEFAULT_CONFIG.items():
+        if isinstance(default, bool) and not isinstance(config[key], bool):
+            raise ValueError(f"{key} must be a boolean")
+    for key in ("enabled", "refresh"):
+        if not isinstance(cache[key], bool):
+            raise ValueError(f"cache.{key} must be a boolean")
 
 
 def load_config(pyproject_path: Path | None = None) -> dict[str, Any]:
-    """
-    Loads configuration from defaults and merges settings from pyproject.toml.
-
-    1. Starts with DEFAULT_CONFIG.
-    2. If `tomli` is installed, it looks for `pyproject.toml`.
-    3. If `pyproject.toml` is found, it merges settings from
-       `[tool.naive_backlink]` over the defaults.
-    """
-    # Start with a deep copy of the defaults
-    config = DEFAULT_CONFIG.copy()
-    config["cache"] = DEFAULT_CONFIG["cache"].copy()
-    config["blacklist"] = DEFAULT_CONFIG["blacklist"].copy()
-    config["whitelist"] = DEFAULT_CONFIG["whitelist"].copy()
-    config["trusted"] = DEFAULT_CONFIG["trusted"].copy()
-
-    if tomli is None:
-        log.debug("tomli not installed. Skipping pyproject.toml configuration.")
-        return config
-
-    if pyproject_path is None:
-        pyproject_path = Path.cwd() / "pyproject.toml"
-
-    if not pyproject_path.exists():
-        log.debug(
-            "No pyproject.toml found at %s. Using default config.", pyproject_path
-        )
-        return config
-
-    try:
-        with pyproject_path.open("rb") as f:
-            toml_data = tomli.load(f)
-
-        project_config = toml_data.get("tool", {}).get("naive_backlink", {})
-        if project_config:
-            log.info("Loading config from %s", pyproject_path)
-            config = _deep_merge_dict(config, project_config)  # type: ignore
-        else:
-            log.debug("No [tool.naive_backlink] section in %s.", pyproject_path)
-
-    except Exception as e:
-        log.warning(
-            "Failed to load or parse %s: %s. Using default config.",
-            pyproject_path,
-            e,
-            exc_info=True,
-        )
-
+    """Read settings in the working directory. Lists in TOML replace defaults."""
+    config = deepcopy(DEFAULT_CONFIG)
+    path = pyproject_path or Path.cwd() / "pyproject.toml"
+    if path.is_file():
+        with path.open("rb") as stream:
+            settings = tomllib.load(stream).get("tool", {}).get("naive_backlink", {})
+        if not isinstance(settings, dict) or not isinstance(
+            settings.get("cache", {}), dict
+        ):
+            raise ValueError("naive_backlink and cache must be TOML tables")
+        config["cache"].update(settings.pop("cache", {}))
+        config.update(settings)
+    validate_config(config)
     return config

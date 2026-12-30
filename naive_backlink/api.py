@@ -4,11 +4,13 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 
-from naive_backlink.config import load_config  # Import the new config loader
+from naive_backlink.config import load_config, validate_config
 from naive_backlink.crawler import Crawler as HttpxCrawler
-from naive_backlink.models import EvidenceRecord, Result
-from naive_backlink.playwright_crawler import Crawler as PlaywrightCrawler
+from naive_backlink.engine import FetchError
+from naive_backlink.link_logic import input_url
+from naive_backlink.models import Result
 from naive_backlink.scoring import calculate_score
 
 log = logging.getLogger(__name__)
@@ -24,6 +26,12 @@ async def crawl_and_score(
     max_hops: int | None = None,
     only_whitelist: bool | None = None,
     only_rel_me: bool | None = None,
+    max_outlinks: int | None = None,
+    timeout: float | None = None,
+    use_playwright_as_fallback: bool | None = None,
+    cache_enabled: bool | None = None,
+    refresh: bool | None = None,
+    progress: Callable[[str], None] | None = None,
 ) -> Result:
     """
     The main API function. Orchestrates the crawling and scoring process.
@@ -38,81 +46,59 @@ async def crawl_and_score(
         only_whitelist: If True, only crawl URLs in the whitelist.
         only_rel_me: If True, only count rel="me" links as evidence.
 
+        max_outlinks: Maximum distinct outbound candidates per page.
+        timeout: Positive request timeout in seconds.
+        use_playwright_as_fallback: Render pages if HTTP found no evidence.
+        cache_enabled: Enable or disable HTTP cache reads and writes.
+        progress: Receive activity messages on the event loop.
+        refresh: Bypass cached responses and store fresh successful HTML.
+
     Returns:
         A Result object containing the score, label, and evidence.
     """
-    log.info("Starting new crawl and score process for: %s", origin_url)
-
-    # Load base config from defaults + pyproject.toml
+    origin_url = input_url(origin_url)
     config = load_config()
-    log.debug("Loaded base configuration.")
+    for key, value in {
+        "max_hops": max_hops,
+        "max_outlinks": max_outlinks,
+        "timeout": timeout,
+        "only_whitelist": only_whitelist,
+        "only_rel_me": only_rel_me,
+        "use_playwright_as_fallback": use_playwright_as_fallback,
+    }.items():
+        if value is not None:
+            config[key] = value
+    if cache_enabled is not None:
+        config["cache"]["enabled"] = cache_enabled
+    if refresh is not None:
+        config["cache"]["refresh"] = refresh
+    config["trusted"].extend(trusted_overrides or [])
+    config["blacklist"].extend(blacklist_overrides or [])
+    config["whitelist"].extend(whitelist_overrides or [])
+    validate_config(config)
+    config["_progress"] = progress
 
-    # Apply overrides if provided
-    if max_hops is not None:
-        config["max_hops"] = max_hops
-        log.info("Applied override - max_hops set to: %d", max_hops)
-    if trusted_overrides:
-        config["trusted"].extend(trusted_overrides)
-        log.info("Applied override - added trusted domains: %s", trusted_overrides)
-    if blacklist_overrides:
-        config["blacklist"].extend(blacklist_overrides)
-        log.info("Applied override - added blacklist domains: %s", blacklist_overrides)
-    if whitelist_overrides:
-        config["whitelist"].extend(whitelist_overrides)
-        log.info("Applied override - added whitelist domains: %s", whitelist_overrides)
-    if only_whitelist is not None:
-        config["only_whitelist"] = only_whitelist
-        log.info("Applied override - only_whitelist set to: %s", only_whitelist)
-    if only_rel_me is not None:
-        config["only_rel_me"] = only_rel_me
-        log.info("Applied override - only_rel_me set to: %s", only_rel_me)
+    log.info("Checking %s with HTTP", origin_url)
+    async with HttpxCrawler(origin_url, config, seed_urls) as crawler:
+        await crawler.crawl()
+        evidence, errors = crawler.get_results()
+        pages = crawler.pages
+    if not evidence and config["use_playwright_as_fallback"]:
+        log.info("Trying Chromium after finding no HTTP evidence")
+        try:
+            from naive_backlink.playwright_crawler import Crawler as PlaywrightCrawler
 
-    # Crawl for evidence, with fallback from httpx2 to Playwright
-    evidence: list[EvidenceRecord] = []
-    errors: list[str] = []
-    try:
-        # Stage 1: Attempt crawl with lightweight HTTP client
-        log.info("Step 1a: Crawling with lightweight HTTP client (httpx2).")
-        async with HttpxCrawler(origin_url, config, seed_urls=seed_urls) as crawler:
-            await crawler.crawl()
-            evidence, errors = crawler.get_results()
-
-        # Stage 2: If no evidence, fall back to full browser crawl
-        if not evidence and config["use_playwright_as_fallback"]:
-            log.warning(
-                "No evidence found with httpx2. Falling back to full browser (Playwright)."
+            async with PlaywrightCrawler(origin_url, config, seed_urls) as browser:
+                await browser.crawl()
+                evidence, browser_errors = browser.get_results()
+                errors.extend(browser_errors)
+                pages.extend(browser.pages)
+        except ImportError:
+            errors.append(
+                "Install naive-backlink[browser] and run playwright install chromium"
             )
-            # Clear any errors from the first attempt before retrying
-            errors.clear()
-            async with PlaywrightCrawler(
-                origin_url, config, seed_urls=seed_urls
-            ) as playwright_crawler:
-                await playwright_crawler.crawl()
-                evidence, errors = playwright_crawler.get_results()
+        except FetchError as exc:
+            errors.append(str(exc))
 
-        log.info(
-            "Evidence collection complete. Found %d evidence records and %d errors.",
-            len(evidence),
-            len(errors),
-        )
-    except Exception as e:
-        log.critical(
-            "An unrecoverable error occurred during the crawl: %s", e, exc_info=True
-        )
-        errors.append(f"Fatal crawler error: {e}")
-        raise
-
-    # Calculate score
-    log.info("Step 2: Calculating score based on collected evidence.")
     score, label = calculate_score(evidence)
-    log.info("Score calculated. Final score: %.2f (%s)", score, label)
-
-    # Return the final result object
-    log.info("Step 3: Assembling final result.")
-    return Result(
-        origin_url=origin_url,
-        score=score,
-        label=label,
-        evidence=evidence,
-        errors=errors,
-    )
+    return Result(origin_url, score, label, evidence, errors, pages)

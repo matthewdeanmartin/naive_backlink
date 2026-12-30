@@ -4,6 +4,7 @@ __all__ = [
     "__credits__",
     "__dependencies__",
     "__description__",
+    "__license__",
     "__requires_python__",
     "__status__",
     "__title__",
@@ -20,10 +21,8 @@ __requires_python__ = ">=3.11"
 __dependencies__ = [
     "httpx2>=2.0,<3",
     "beautifulsoup4",
-    "lxml",
-    "tldextract",
-    "playwright>=1.40.0",
     "diskcache>=5.6",
     "platformdirs>=4.0",
 ]
-__status__ = "1 -Planning"
+__status__ = "1 - Planning"
+__license__ = "MIT"

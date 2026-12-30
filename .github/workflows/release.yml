@@ -45,7 +45,7 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
         run: uv run --no-sync kaclm release-verify --tag "$TAG" --dist dist
       - name: Validate distribution metadata
-        run: uvx --from 'twine>=7' twine check --strict dist/*
+        run: uv run --no-sync twine check --strict dist/*
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: packages

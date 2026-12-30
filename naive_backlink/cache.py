@@ -3,8 +3,8 @@
 File-backed HTTP response cache.
 
 - Storage: diskcache.Cache (robust, fast, cross-platform).
-- Location: default is a visible folder in CWD; optionally an OS-specific app cache dir via platformdirs.
-- Scope: only 200 OK HTML pages (text/html). No binary assets. No error pages by default.
+- Location: dedicated temporary directory, OS user cache or explicit path.
+- Scope: successful HTML and PyPI JSON responses.
 """
 
 from __future__ import annotations
@@ -12,6 +12,8 @@ from __future__ import annotations
 import dataclasses
 import logging
 import os
+import stat
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -21,14 +23,31 @@ from platformdirs import user_cache_dir as _user_cache_dir
 log = logging.getLogger(__name__)
 
 
+def temporary_directory(app_name: str) -> str:
+    """Reuse a private cache between runs. Refuse links or shared POSIX directories."""
+    uid = getattr(os, "getuid", lambda: None)()
+    name = app_name if uid is None else f"{app_name}-{uid}"
+    path = Path(tempfile.gettempdir()) / name
+    path.mkdir(mode=0o700, exist_ok=True)
+    info = path.lstat()
+    if (
+        not stat.S_ISDIR(info.st_mode)
+        or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    ):
+        raise OSError(f"Unsafe temporary cache path: {path}")
+    if os.name != "nt" and (info.st_uid != uid or info.st_mode & 0o077):
+        raise OSError(f"Temporary cache must be private: {path}")
+    return str(path)
+
+
 @dataclasses.dataclass
 class CacheConfig:
     enabled: bool = True
     # Either a concrete directory path, or special marker "os-default"
     # for an OS-specific global cache location.
-    directory: str = ".naive_backlink_cache"
+    directory: str = "temp"
     expire_seconds: int = 24 * 3600  # 1 day
-    store_errors: bool = False  # keep simple: default = do not cache non-200
+    store_errors: bool = False
 
 
 class FileCache:
@@ -42,7 +61,7 @@ class FileCache:
         self.cfg = cfg
 
         if not cfg.enabled:
-            log.warning("Caching not enabled")
+            log.debug("Caching not enabled")
             self._cache = None
             self.app_name = app_name
             return
@@ -55,13 +74,12 @@ class FileCache:
         if self._cache is not None and self._cache.directory:
             return
         directory = self.cfg.directory
-        if directory == "os-default":
-            if _user_cache_dir is not None:
-                directory = _user_cache_dir(self.app_name, appauthor=False)
-            else:
-                directory = ".naive_backlink_cache"  # fallback visible
+        if directory == "temp":
+            directory = temporary_directory(self.app_name)
+        elif directory == "os-default":
+            directory = _user_cache_dir(self.app_name, appauthor=False)
 
-        log.warning(f"Cache at {directory}")
+        log.debug("Cache at %s", directory)
         self._cache = diskcache.Cache(directory)
         if self._cache is None:
             raise Exception("create failed.")
@@ -123,7 +141,7 @@ class FileCache:
     def clear_all(self) -> None:
         """Clears all cache contents."""
         if self._cache is None or not self._cache.directory:
-            log.warning("Cache disabled")
+            log.debug("Cache disabled")
             return
         self._cache.clear()
 
@@ -132,7 +150,7 @@ class FileCache:
     def get(self, url: str) -> dict[str, Any] | None:
 
         if self._cache is None or not self._cache.directory:
-            log.warning("Cache disabled")
+            log.debug("Cache disabled")
             return None
         return self._cache.get(url)  # respects internal expirations
 
@@ -145,9 +163,10 @@ class FileCache:
         headers: dict[str, str],
         text: str,
         content_type: str,
+        size: int | None = None,
     ) -> None:
         if self._cache is None or not self._cache.directory:
-            log.warning("Cache disabled, no self._cache")
+            log.debug("Cache disabled, no self._cache")
             return
         if status != 200 and not self.cfg.store_errors:
             log.warning(f"Not caching error, got {status}")
@@ -159,6 +178,7 @@ class FileCache:
                 "status": status,
                 "headers": {k.lower(): v for k, v in (headers or {}).items()},
                 "text": text,
+                "size": size if size is not None else len(text.encode()),
                 "content_type": (
                     content_type.lower() if isinstance(content_type, str) else ""
                 ),
